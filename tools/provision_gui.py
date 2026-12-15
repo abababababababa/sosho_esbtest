@@ -109,15 +109,21 @@ class App:
         self.busy = False
         self.firmware_dir = None
         self.found_uf2 = {}
-        self.selected = {"dongle", "L_pad", "R_pad"}
-        self.selected_reset = {"dongle", "L", "R"}
+        # 選択なしスタート。選んだ順がそのまま書き込み順になる
+        self.selected_order = []
+        self.selected_reset_order = []
         self.target_buttons = {}
         self.reset_buttons = {}
+        self.target_badges = {}
+        self.reset_badges = {}
+        self.flow_labels = []
+        self.flow_index = -1  # 実行中のフロー位置 (-1=未実行)
         self.state_labels = {}
 
         self._build_ui()
         self._refresh_target_buttons()
         self._refresh_reset_buttons()
+        self._refresh_flow()
         self._update_id_info()
         self.log("準備完了。ファームウェアフォルダを選んでください。")
         self.log("セットIDは未生成です。「新規生成」で作るか、既存IDを貼り付けてください。")
@@ -167,6 +173,10 @@ class App:
             mode_row, text="書き込み省略（ID注入のみ）", variable=self.skip_flash)
         self.skip_flash_cb.pack(side="right")
 
+        ttk.Label(folder_frame,
+                  text="書き込みたい場所を選んでください（複数選択できます。選んだ順に書き込みます）"
+                  ).pack(anchor="w", padx=6, pady=(2, 0))
+
         # 対象選択 (通常)
         self.normal_frame = ttk.Frame(folder_frame)
         self.normal_frame.pack(fill="x", padx=6, pady=(0, 8))
@@ -191,19 +201,21 @@ class App:
         id_frame.pack(fill="x", **pad)
         row = ttk.Frame(id_frame)
         row.pack(fill="x", padx=6, pady=6)
-        ttk.Label(row, text="現在のID:").pack(side="left", padx=(0, 6))
+        self.id_label = ttk.Label(row, text="現在のID:")
+        self.id_label.pack(side="left", padx=(0, 6))
         self.id_var = tk.StringVar()
         self.id_var.trace_add("write", lambda *_: self._update_id_info())
         # 現在のセットIDは常に見えるよう平文・大きめ表示 (マスクしない)
         self.id_entry = ttk.Entry(row, textvariable=self.id_var,
                                   font=("Consolas", 12, "bold"))
         self.id_entry.pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="新規生成", command=self._generate_id).pack(
-            side="left", padx=(6, 0))
-        ttk.Button(row, text="再生成", command=self._generate_id).pack(
-            side="left", padx=(6, 0))
-        ttk.Button(row, text="コピー", command=self._copy_id).pack(
-            side="left", padx=(6, 0))
+        self.id_buttons = []
+        for text, cmd in (("新規生成", self._generate_id),
+                          ("再生成", self._generate_id),
+                          ("コピー", self._copy_id)):
+            btn = ttk.Button(row, text=text, command=cmd)
+            btn.pack(side="left", padx=(6, 0))
+            self.id_buttons.append(btn)
         self.id_info = ttk.Label(id_frame, text="", font=("Consolas", 9))
         self.id_info.pack(anchor="w", padx=6, pady=(0, 6))
 
@@ -222,6 +234,8 @@ class App:
         self.progress.pack(side="right")
         self.progress_text = ttk.Label(self.root, text="")
         self.progress_text.pack(anchor="w", padx=8)
+        self.flow_frame = ttk.Frame(self.root)
+        self.flow_frame.pack(fill="x", padx=8, pady=(0, 4))
 
         # ログ
         log_frame = ttk.LabelFrame(self.root, text="ログ")
@@ -237,6 +251,9 @@ class App:
         btn.grid(row=row, column=col, columnspan=colspan,
                  sticky="ew", padx=4, pady=4)
         self.target_buttons[key] = btn
+        self.target_badges[key] = tk.Label(
+            parent, text="", relief="solid", borderwidth=1,
+            bg="#ffffff", fg="#333333", font=("", 9, "bold"), padx=4)
 
     def _reset_button(self, parent, key, row, col, colspan=1):
         label, _ = RESET_TARGETS[key]
@@ -245,6 +262,9 @@ class App:
         btn.grid(row=row, column=col, columnspan=colspan,
                  sticky="ew", padx=4, pady=4)
         self.reset_buttons[key] = btn
+        self.reset_badges[key] = tk.Label(
+            parent, text="", relief="solid", borderwidth=1,
+            bg="#ffffff", fg="#333333", font=("", 9, "bold"), padx=4)
 
     # ------------------------------------------------------------------
     # UI状態
@@ -266,7 +286,15 @@ class App:
             self.log("このフォルダ以下にUF2が見つかりません。")
 
     def _on_mode_change(self):
-        if self.reset_mode.get():
+        reset = self.reset_mode.get()
+        # resetモードではセットIDを使わないので欄ごとグレーアウト
+        state = "disabled" if reset else "normal"
+        self.id_entry.configure(state=state)
+        for btn in self.id_buttons:
+            btn.configure(state=state)
+        self.id_label.configure(foreground="#9e9e9e" if reset else "")
+        self.id_info.configure(foreground="#9e9e9e" if reset else "")
+        if reset:
             self.normal_frame.pack_forget()
             self.reset_frame.pack(fill="x", padx=6, pady=(0, 8))
             self.skip_flash_cb.configure(state="disabled")
@@ -276,23 +304,73 @@ class App:
             self.reset_frame.pack_forget()
             self.normal_frame.pack(fill="x", padx=6, pady=(0, 8))
             self.skip_flash_cb.configure(state="normal")
+        self._refresh_flow()
 
     def _toggle_target(self, key):
-        if key in self.selected:
-            self.selected.discard(key)
+        if key in self.selected_order:
+            self.selected_order.remove(key)
         else:
-            self.selected.add(key)
             other = EXCLUSIVE.get(key)
-            if other:
-                self.selected.discard(other)
+            if other in self.selected_order:
+                # ボール⇔パッド切替は順番の位置を引き継ぐ
+                self.selected_order[self.selected_order.index(other)] = key
+            else:
+                self.selected_order.append(key)
+        self.flow_index = -1
         self._refresh_target_buttons()
+        self._refresh_flow()
 
     def _toggle_reset(self, key):
-        if key in self.selected_reset:
-            self.selected_reset.discard(key)
+        if key in self.selected_reset_order:
+            self.selected_reset_order.remove(key)
         else:
-            self.selected_reset.add(key)
+            self.selected_reset_order.append(key)
+        self.flow_index = -1
         self._refresh_reset_buttons()
+        self._refresh_flow()
+
+    def _current_order(self):
+        if self.reset_mode.get():
+            return [(RESET_TARGETS[k][0], RESET_TARGETS[k][1])
+                    for k in self.selected_reset_order]
+        return [(NORMAL_TARGETS[k][0], NORMAL_TARGETS[k][1])
+                for k in self.selected_order]
+
+    def _refresh_flow(self):
+        for widget in self.flow_frame.winfo_children():
+            widget.destroy()
+        self.flow_labels = []
+        targets = self._current_order()
+        if not targets:
+            ttk.Label(self.flow_frame, text="（未選択）",
+                      foreground="#757575").pack(side="left")
+        for i, (label, _artifact) in enumerate(targets):
+            if i:
+                ttk.Label(self.flow_frame, text=" → ").pack(side="left")
+            chip = tk.Label(self.flow_frame, text=f"{i + 1}:{label}",
+                            relief="solid", borderwidth=1, padx=8, pady=2)
+            chip.pack(side="left")
+            self.flow_labels.append(chip)
+        self._style_flow()
+        if hasattr(self, "start_btn") and not self.busy:
+            self.start_btn.configure(
+                state="normal" if targets else "disabled")
+
+    def _style_flow(self):
+        for i, chip in enumerate(self.flow_labels):
+            label = chip.cget("text").split(":", 1)[1].replace(" ✓", "")
+            if self.flow_index < 0:
+                chip.configure(text=f"{i + 1}:{label}",
+                               bg="#f5f5f5", fg="#333333")
+            elif i < self.flow_index:
+                chip.configure(text=f"{i + 1}:{label} ✓",
+                               bg="#c8e6c9", fg="#1b3a1e")
+            elif i == self.flow_index:
+                chip.configure(text=f"{i + 1}:{label}",
+                               bg="#ffe0b2", fg="#4e342e")
+            else:
+                chip.configure(text=f"{i + 1}:{label}",
+                               bg="#f5f5f5", fg="#333333")
 
     def _style_button(self, btn, label, artifact, selected, reset=False):
         uf2 = self.found_uf2.get(artifact)
@@ -325,16 +403,31 @@ class App:
         btn.configure(text=text, bg=bg, fg=fg,
                       relief="sunken" if selected else "raised")
 
+    def _refresh_badges(self, badges, buttons, order):
+        for key, badge in badges.items():
+            if key in order:
+                badge.configure(text=f"{order.index(key) + 1}番目")
+                badge.place(in_=buttons[key], relx=1.0, rely=0.0,
+                            anchor="ne", x=-4, y=4)
+                badge.lift()
+            else:
+                badge.place_forget()
+
     def _refresh_target_buttons(self):
         for key, btn in self.target_buttons.items():
             label, artifact = NORMAL_TARGETS[key]
-            self._style_button(btn, label, artifact, key in self.selected)
+            self._style_button(btn, label, artifact,
+                               key in self.selected_order)
+        self._refresh_badges(self.target_badges, self.target_buttons,
+                             self.selected_order)
 
     def _refresh_reset_buttons(self):
         for key, btn in self.reset_buttons.items():
             label, artifact = RESET_TARGETS[key]
             self._style_button(btn, label, artifact,
-                               key in self.selected_reset, reset=True)
+                               key in self.selected_reset_order, reset=True)
+        self._refresh_badges(self.reset_badges, self.reset_buttons,
+                             self.selected_reset_order)
 
     def _generate_id(self):
         old = self.id_var.get().strip()
@@ -422,13 +515,7 @@ class App:
         if self.busy:
             return
         reset = self.reset_mode.get()
-        if reset:
-            keys = [k for k in RESET_TARGETS if k in self.selected_reset]
-            targets = [(RESET_TARGETS[k][0], RESET_TARGETS[k][1]) for k in keys]
-        else:
-            order = ["dongle", "L_ball", "L_pad", "R_ball", "R_pad"]
-            keys = [k for k in order if k in self.selected]
-            targets = [(NORMAL_TARGETS[k][0], NORMAL_TARGETS[k][1]) for k in keys]
+        targets = self._current_order()  # 選んだ順＝書き込み順
 
         if not targets:
             messagebox.showwarning("対象なし", "対象を1つ以上選んでください。")
@@ -508,6 +595,7 @@ class App:
             for index, (label, artifact) in enumerate(targets, 1):
                 self._check_cancel()
                 self._ui("progress", f"{index}/{len(targets)}台目: {label}")
+                self._ui("flow_index", index - 1)
                 self._ui("state", label, "接続待ち")
                 self._ui("log", f"=== {label} ===")
                 if skip_flash:
@@ -531,6 +619,7 @@ class App:
                 self._ui("state", label, "完了")
                 done.append(label)
                 self._ui("log", f"{label}: 完了")
+            self._ui("flow_index", len(targets))
             if not reset:
                 self._record(set_id, expected, done)
             self._ui("done", True,
@@ -691,6 +780,9 @@ class App:
                         self.log(line)
                 elif kind == "progress":
                     self.progress_text.configure(text=item[1])
+                elif kind == "flow_index":
+                    self.flow_index = item[1]
+                    self._style_flow()
                 elif kind == "state":
                     self.state_labels[item[1]] = item[2]
                     self._refresh_target_buttons()
