@@ -1,5 +1,9 @@
 name: zmk-keyboard-sosho
 build:
-  #cmake: .
+  cmake: .
+  kconfig: Kconfig
   settings:
     board_root: .
+    # ESBモジュールはローカル同梱（modules/zmk-feature-split-esb）。
+    # DTSバインディング（zmk,esb-split）はそちらにある。
+    dts_root: modules/zmk-feature-split-esb

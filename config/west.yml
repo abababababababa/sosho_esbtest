@@ -27,9 +27,9 @@ manifest:
       remote: elekit-official
       revision: main
       path: modules/zmk_encoder
-    - name: zmk-feature-split-esb
-      remote: badjeff
-      revision: main
+    # zmk-feature-split-esb はローカル同梱モジュール
+    # （modules/zmk-feature-split-esb、セットID改変入り）として組み込むため、
+    # west プロジェクトとしては取得しない。
     - name: sdk-nrf
       remote: badjeff
       revision: v3.1-branch+zmk-fixes

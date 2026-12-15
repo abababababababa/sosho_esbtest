@@ -1,0 +1,15 @@
+/.west
+/nrf
+/nrfxlib
+/modules
+
+# macOS
+*.DS_Store
+
+# Python
+__pycache__
+.python-version
+.venv
+
+# clangd
+src/.cache/

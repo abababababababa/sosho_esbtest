@@ -1,0 +1,6 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+# ローカル同梱のESBモジュール（badjeff版＋セットID改変）。
+# 詳細は modules/zmk-feature-split-esb/UPSTREAM.md を参照。
+rsource "modules/zmk-feature-split-esb/Kconfig"

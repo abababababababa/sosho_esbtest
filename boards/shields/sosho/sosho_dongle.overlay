@@ -48,3 +48,17 @@
     status = "okay";
     input-processors = <&zip_xy_transform (INPUT_TRANSFORM_X_INVERT | INPUT_TRANSFORM_Y_INVERT)>;
 };
+
+
+/* セットID注入用 USB CDCシェル */
+&zephyr_udc0 {
+    cdc_acm_shell: cdc_acm_shell {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};
+
+/ {
+    chosen {
+        zephyr,shell-uart = &cdc_acm_shell;
+    };
+};
