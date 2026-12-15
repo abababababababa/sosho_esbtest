@@ -63,8 +63,18 @@ COLORS = {
     "lamp_busy": "#fb8c00",
     "lamp_ok": "#43a047",
     "lamp_err": "#e53935",
-    "selected_bg": "#2e7d32",
-    "selected_fg": "#ffffff",
+    # 対象ボタン: UF2未検出=グレー、検出済み=薄い緑、選択中=濃い緑
+    "btn_missing_bg": "#e0e0e0",
+    "btn_missing_fg": "#757575",
+    "btn_found_bg": "#c8e6c9",
+    "btn_found_fg": "#1b3a1e",
+    "btn_selected_bg": "#558b2f",
+    "btn_selected_fg": "#ffffff",
+    # settings_reset モード: どぎつくない赤系
+    "btn_reset_bg": "#f2c9c7",
+    "btn_reset_fg": "#5d2320",
+    "btn_reset_selected_bg": "#b5524d",
+    "btn_reset_selected_fg": "#ffffff",
 }
 
 
@@ -284,21 +294,36 @@ class App:
             self.selected_reset.add(key)
         self._refresh_reset_buttons()
 
-    def _style_button(self, btn, label, artifact, selected):
+    def _style_button(self, btn, label, artifact, selected, reset=False):
         uf2 = self.found_uf2.get(artifact)
         state = self.state_labels.get(label, "")
-        text = label
+        text = ("✓ " if selected else "") + label
         if uf2:
             text += f"\n{uf2.name}"
         elif self.firmware_dir:
             text += "\n(UF2なし)"
         if state:
             text += f"\n[{state}]"
-        btn.configure(
-            text=text,
-            bg=COLORS["selected_bg"] if selected else "#f0f0f0",
-            fg=COLORS["selected_fg"] if selected else "#000000",
-            relief="sunken" if selected else "raised")
+        if reset:
+            if selected and uf2:
+                bg, fg = COLORS["btn_reset_selected_bg"], COLORS["btn_reset_selected_fg"]
+            elif uf2:
+                bg, fg = COLORS["btn_reset_bg"], COLORS["btn_reset_fg"]
+            elif selected:
+                bg, fg = "#c48a87", "#ffffff"
+            else:
+                bg, fg = "#e6d2d1", COLORS["btn_missing_fg"]
+        elif selected and uf2:
+            bg, fg = COLORS["btn_selected_bg"], COLORS["btn_selected_fg"]
+        elif uf2:
+            bg, fg = COLORS["btn_found_bg"], COLORS["btn_found_fg"]
+        elif selected:
+            # ファームウェア未読込時はグレー系のまま (✓と凹みで選択表示)
+            bg, fg = "#9e9e9e", "#ffffff"
+        else:
+            bg, fg = COLORS["btn_missing_bg"], COLORS["btn_missing_fg"]
+        btn.configure(text=text, bg=bg, fg=fg,
+                      relief="sunken" if selected else "raised")
 
     def _refresh_target_buttons(self):
         for key, btn in self.target_buttons.items():
@@ -308,7 +333,8 @@ class App:
     def _refresh_reset_buttons(self):
         for key, btn in self.reset_buttons.items():
             label, artifact = RESET_TARGETS[key]
-            self._style_button(btn, label, artifact, key in self.selected_reset)
+            self._style_button(btn, label, artifact,
+                               key in self.selected_reset, reset=True)
 
     def _generate_id(self):
         old = self.id_var.get().strip()
