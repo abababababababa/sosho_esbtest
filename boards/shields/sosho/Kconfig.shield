@@ -1,3 +1,13 @@
+config SHIELD_SOSHO_L
+    def_bool $(shields_list_contains,sosho_L)
+
+config SHIELD_SOSHO_R
+    def_bool $(shields_list_contains,sosho_R)
+
+config SHIELD_SOSHO_DONGLE
+    def_bool $(shields_list_contains,sosho_dongle)
+
+# 旧シールド。互換用
 config SHIELD_SOSHO_R_TRACKPAD
     def_bool $(shields_list_contains,sosho_R_trackpad)
 
@@ -9,6 +19,3 @@ config SHIELD_SOSHO_L_TRACKPAD
 
 config SHIELD_SOSHO_L_TRACKBALL
     def_bool $(shields_list_contains,sosho_L_trackball)
-
-config SHIELD_SOSHO_DONGLE
-    def_bool $(shields_list_contains,sosho_dongle)

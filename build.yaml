@@ -1,42 +1,20 @@
 ---
 include:
-  # ==============================
-  # ドングル側 (Central / USB有線)
-  # ==============================
+  # 親機
   - board: xiao_ble/nrf52840/zmk
     shield: sosho_dongle
     snippet: studio-rpc-usb-uart
     cmake-args: -DCONFIG_ZMK_STUDIO=y
     artifact-name: sosho_dongle
-  # ==============================
-  # R側 (Central)
-  # ==============================
-  # トラックパッド版
+  # 右
   - board: xiao_ble/nrf52840/zmk
-    shield: sosho_R_trackpad rgbled_adapter
-    artifact-name: sosho_R_trackpad
-
-  # トラックボール版
+    shield: sosho_R rgbled_adapter
+    artifact-name: sosho_R
+  # 左
   - board: xiao_ble/nrf52840/zmk
-    shield: sosho_R_trackball rgbled_adapter
-    artifact-name: sosho_R_trackball
-
-  # ==============================
-  # L側 (Peripheral)
-  # ==============================
-  # トラックパッド版
-  - board: xiao_ble/nrf52840/zmk
-    shield: sosho_L_trackpad rgbled_adapter
-    artifact-name: sosho_L_trackpad
-
-  # トラックボール版
-  - board: xiao_ble/nrf52840/zmk
-    shield: sosho_L_trackball rgbled_adapter
-    artifact-name: sosho_L_trackball
-
-  # ==============================
-  # 設定リセット用
-  # ==============================
+    shield: sosho_L rgbled_adapter
+    artifact-name: sosho_L
+  # 設定リセット
   - board: xiao_ble/nrf52840/zmk
     shield: settings_reset
     artifact-name: settings_reset

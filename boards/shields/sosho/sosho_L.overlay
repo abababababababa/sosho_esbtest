@@ -1,0 +1,43 @@
+#include "sosho_L.dtsi"
+
+// ボール。使う時だけ初期化
+&spi1 {
+    status = "okay";
+    zephyr,deferred-init;
+};
+&trackball {
+    status = "okay";
+    zephyr,deferred-init;
+};
+&trackball_split_L {
+    status = "okay";
+    device = <&trackball>;
+};
+
+// パッド。使う時だけ初期化
+&spi0 {
+    status = "okay";
+    zephyr,deferred-init;
+};
+&glidepoint {
+    status = "okay";
+    zephyr,deferred-init;
+    invert-x;
+};
+&glidepoint_split_L {
+    status = "okay";
+    device = <&glidepoint>;
+};
+
+// USBシェル
+&zephyr_udc0 {
+    cdc_acm_shell: cdc_acm_shell {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};
+
+/ {
+    chosen {
+        zephyr,shell-uart = &cdc_acm_shell;
+    };
+};

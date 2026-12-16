@@ -12,6 +12,8 @@ manifest:
       url-base: https://github.com/elekit-official
     - name: nrfconnect
       url-base: https://github.com/nrfconnect
+    - name: te9no
+      url-base: https://github.com/te9no
   projects:
     - name: zmk
       remote: zmkfirmware
@@ -27,9 +29,10 @@ manifest:
       remote: elekit-official
       revision: main
       path: modules/zmk_encoder
-    # zmk-feature-split-esb はローカル同梱モジュール
-    # （modules/zmk-feature-split-esb、セットID改変入り）として組み込むため、
-    # west プロジェクトとしては取得しない。
+    - name: zmk-feature-zeroshift
+      remote: te9no
+      revision: 12d4cbb2538bc575bc4d17fd7b31e3e732b81c7f
+    # ESBモジュールはローカル同梱
     - name: sdk-nrf
       remote: badjeff
       revision: v3.1-branch+zmk-fixes
