@@ -36,8 +36,8 @@ from pathlib import Path
 DOMAIN = b"zmk-esb-set-id-v1"
 ROLES = [
     ("dongle", "sosho_dongle"),
-    ("L", None),  # trackpad / trackball は --variant で選ぶ
-    ("R", None),
+    ("L", "sosho_L"),  # 統合UF2。ボール/パッドは --mode で選ぶ
+    ("R", "sosho_R"),
 ]
 BOOTLOADER_LABEL_HINTS = ("XIAO", "NICENANO", "NRF52", "BOOT")
 
@@ -128,9 +128,13 @@ def flash_uf2(uf2_path: Path):
 
 
 def find_uf2(firmware_dir: Path, artifact_name: str):
-    matches = sorted(firmware_dir.rglob(f"{artifact_name}*.uf2"))
+    # 旧UF2 (sosho_L_trackball等) は拾わない
+    matches = sorted(
+        p for p in firmware_dir.rglob("*.uf2")
+        if p.name == f"{artifact_name}.uf2"
+        or p.name.startswith(f"{artifact_name}-"))
     if not matches:
-        raise SystemExit(f"{artifact_name}*.uf2 が {firmware_dir} にありません")
+        raise SystemExit(f"{artifact_name}.uf2 が {firmware_dir} にありません")
     return matches[0]
 
 
@@ -188,7 +192,7 @@ def pick_shell_port(candidates):
     return None, ""
 
 
-def inject_and_verify(set_id_hex, expected, before_ports):
+def inject_and_verify(set_id_hex, expected, before_ports, mode=None):
     print("  CDCシェルポートを待っています...")
     candidates = wait_new_serial_port(before_ports)
     if not candidates:
@@ -206,6 +210,13 @@ def inject_and_verify(set_id_hex, expected, before_ports):
     print("  注入結果:\n" + indent(resp.strip()))
     if expected["fingerprint"] not in resp:
         raise SystemExit("指紋が一致しません。注入に失敗した可能性があります")
+
+    if mode:
+        resp = shell_command(port, f"zeroshift set {mode}")
+        print("  モード注入結果:\n" + indent(resp.strip()))
+        if f"saved: {mode}" not in resp:
+            raise SystemExit("モード保存に失敗した可能性があります。"
+                             "ZeroShift入りファームウェアか確認してください")
 
     # 再起動して反映を確認する。kernel reboot が使えなければ手動リセット。
     print("  再起動します...")
@@ -230,6 +241,13 @@ def inject_and_verify(set_id_hex, expected, before_ports):
     if not ok:
         raise SystemExit("再起動後のアドレスが期待値と一致しません")
     print("  OK: セットIDが適用されています")
+    if mode:
+        resp = shell_command(port, "zeroshift show")
+        print("  モード状態:\n" + indent(resp.strip()))
+        if f"active: {mode}" not in resp:
+            raise SystemExit("再起動後にモードが有効になっていません。"
+                             "モジュール接続とCSスイッチ位置を確認してください")
+        print(f"  OK: モード {mode} が有効です")
 
 
 def indent(text):
@@ -249,8 +267,10 @@ def main():
     parser.add_argument("--firmware-dir", type=Path,
                         help="Actions の firmware アーティファクトを展開したフォルダ")
     parser.add_argument("--set-id", help="既存セットID (32桁hex)。省略時は新規生成")
+    parser.add_argument("--mode", choices=["ball", "pad", "off"],
+                        default="ball", help="L/R のポインティングモード")
     parser.add_argument("--variant", choices=["trackpad", "trackball"],
-                        default="trackpad", help="L/R のバリアント")
+                        help="旧指定。--mode の別名")
     parser.add_argument("--roles", default="dongle,L,R",
                         help="対象ロール (カンマ区切り)")
     parser.add_argument("--skip-flash", action="store_true",
@@ -282,25 +302,26 @@ def main():
     if not args.skip_flash and not args.firmware_dir:
         raise SystemExit("--firmware-dir を指定するか --skip-flash を付けてください")
 
+    mode = {"trackball": "ball", "trackpad": "pad"}.get(args.variant,
+                                                         args.mode)
     roles = [r.strip() for r in args.roles.split(",") if r.strip()]
     done = []
     for role in roles:
-        artifact = {"dongle": "sosho_dongle",
-                    "L": f"sosho_L_{args.variant}",
-                    "R": f"sosho_R_{args.variant}"}[role]
+        artifact = dict(ROLES)[role]
         print(f"\n=== {role} ({artifact}) ===")
         input(f"{role} をUSB接続して Enter を押してください...")
         before_ports = set(list_serial_ports().keys())
         if not args.skip_flash:
             flash_uf2(find_uf2(args.firmware_dir, artifact))
             before_ports = set()
-        inject_and_verify(set_id.hex(), expected, before_ports)
+        inject_and_verify(set_id.hex(), expected, before_ports,
+                          None if role == "dongle" else mode)
         done.append(role)
 
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "set_id": set_id.hex(),
-        "variant": args.variant,
+        "mode": mode,
         "roles_done": done,
         **expected,
     }

@@ -39,13 +39,14 @@ except ImportError:
         "provision_gui.py と同じフォルダに provision_set_id.py を置いてください。")
     raise SystemExit(1)
 
-# 対象定義: key -> (表示名, UF2アーティファクト名)
+# 対象定義: key -> (表示名, UF2アーティファクト名, モード)
+# 左右は統合UF2。ボール/パッドはモード注入で切り替える
 NORMAL_TARGETS = {
-    "dongle": ("親機", "sosho_dongle"),
-    "L_ball": ("左ボール", "sosho_L_trackball"),
-    "R_ball": ("右ボール", "sosho_R_trackball"),
-    "L_pad": ("左パッド", "sosho_L_trackpad"),
-    "R_pad": ("右パッド", "sosho_R_trackpad"),
+    "dongle": ("親機", "sosho_dongle", None),
+    "L_ball": ("左ボール", "sosho_L", "ball"),
+    "R_ball": ("右ボール", "sosho_R", "ball"),
+    "L_pad": ("左パッド", "sosho_L", "pad"),
+    "R_pad": ("右パッド", "sosho_R", "pad"),
 }
 RESET_TARGETS = {
     "dongle": ("親機", "settings_reset"),
@@ -83,10 +84,12 @@ def scan_firmware(folder: Path):
     found = {}
     if folder and folder.is_dir():
         for uf2 in sorted(folder.rglob("*.uf2")):
-            for name in ("sosho_dongle", "sosho_L_trackball",
-                         "sosho_R_trackball", "sosho_L_trackpad",
-                         "sosho_R_trackpad", "settings_reset"):
-                if uf2.name.startswith(name) and name not in found:
+            for name in ("sosho_dongle", "sosho_L", "sosho_R",
+                         "settings_reset"):
+                # 旧UF2 (sosho_L_trackball等) は拾わない
+                if (uf2.name == f"{name}.uf2"
+                        or uf2.name.startswith(f"{name}-")) \
+                        and name not in found:
                     found[name] = uf2
     return found
 
@@ -245,7 +248,7 @@ class App:
         self.log_box.pack(fill="both", expand=True, padx=6, pady=6)
 
     def _target_button(self, parent, key, row, col, colspan=1):
-        label, _ = NORMAL_TARGETS[key]
+        label = NORMAL_TARGETS[key][0]
         btn = tk.Button(parent, text=label, height=2,
                         command=lambda k=key: self._toggle_target(k))
         btn.grid(row=row, column=col, columnspan=colspan,
@@ -331,10 +334,9 @@ class App:
 
     def _current_order(self):
         if self.reset_mode.get():
-            return [(RESET_TARGETS[k][0], RESET_TARGETS[k][1])
+            return [(RESET_TARGETS[k][0], RESET_TARGETS[k][1], None)
                     for k in self.selected_reset_order]
-        return [(NORMAL_TARGETS[k][0], NORMAL_TARGETS[k][1])
-                for k in self.selected_order]
+        return [NORMAL_TARGETS[k] for k in self.selected_order]
 
     def _refresh_flow(self):
         for widget in self.flow_frame.winfo_children():
@@ -344,7 +346,7 @@ class App:
         if not targets:
             ttk.Label(self.flow_frame, text="（未選択）",
                       foreground="#757575").pack(side="left")
-        for i, (label, _artifact) in enumerate(targets):
+        for i, (label, _artifact, _mode) in enumerate(targets):
             if i:
                 ttk.Label(self.flow_frame, text=" → ").pack(side="left")
             chip = tk.Label(self.flow_frame, text=f"{i + 1}:{label}",
@@ -415,7 +417,7 @@ class App:
 
     def _refresh_target_buttons(self):
         for key, btn in self.target_buttons.items():
-            label, artifact = NORMAL_TARGETS[key]
+            label, artifact, _mode = NORMAL_TARGETS[key]
             self._style_button(btn, label, artifact,
                                key in self.selected_order)
         self._refresh_badges(self.target_badges, self.target_buttons,
@@ -526,7 +528,7 @@ class App:
                 messagebox.showwarning(
                     "フォルダ未選択", "ファームウェアフォルダを選んでください。")
                 return
-            missing = [label for label, artifact in targets
+            missing = [label for label, artifact, _mode in targets
                        if artifact not in self.found_uf2]
             if missing:
                 messagebox.showwarning(
@@ -545,7 +547,7 @@ class App:
                 self._generate_id()
                 set_id = self._current_set_id()
 
-        summary = "、".join(label for label, _ in targets)
+        summary = "、".join(label for label, _, _ in targets)
         if reset:
             detail = (f"settings_reset を {summary} に書き込みます。\n"
                       "Settings（セットID含む）が消えます。よろしいですか？")
@@ -554,7 +556,7 @@ class App:
             detail = (f"対象: {summary}\n"
                       f"セットID: {set_id.hex()}\n"
                       f"指紋: {derived['fingerprint']}\n"
-                      f"{'書き込み省略、ID注入のみ' if skip_flash else 'UF2書き込み + ID注入'}\n"
+                      f"{'書き込み省略、ID+モード注入のみ' if skip_flash else 'UF2書き込み + ID+モード注入'}\n"
                       "開始しますか？")
         if not messagebox.askyesno("開始確認", detail):
             return
@@ -592,7 +594,7 @@ class App:
             expected = core.derive(set_id) if set_id else None
             if set_id:
                 self._ui("log", f"セットID: {set_id.hex()}  指紋: {expected['fingerprint']}")
-            for index, (label, artifact) in enumerate(targets, 1):
+            for index, (label, artifact, mode) in enumerate(targets, 1):
                 self._check_cancel()
                 self._ui("progress", f"{index}/{len(targets)}台目: {label}")
                 self._ui("flow_index", index - 1)
@@ -615,7 +617,7 @@ class App:
                     self._ui("state", label, "注入・検証中")
                     self._ui("busy_lamp", f"{label} ID注入中")
                     self._inject_and_verify(label, set_id.hex(), expected,
-                                            before_ports)
+                                            before_ports, mode)
                 self._ui("state", label, "完了")
                 done.append(label)
                 self._ui("log", f"{label}: 完了")
@@ -701,7 +703,7 @@ class App:
                 return port, resp
         return None, ""
 
-    def _inject_and_verify(self, label, set_id_hex, expected, before_ports):
+    def _inject_and_verify(self, label, set_id_hex, expected, before_ports, mode=None):
         self._ui("log", "CDCシェルポートを待っています...")
         candidates = self._wait_ports(before_ports, timeout=60)
         if not candidates:
@@ -717,6 +719,13 @@ class App:
         self._ui("log", f"注入結果:\n{core.indent(resp.strip())}")
         if expected["fingerprint"] not in resp:
             raise RuntimeError("指紋が一致しません。注入に失敗した可能性があります")
+
+        if mode:
+            resp = core.shell_command(port, f"zeroshift set {mode}")
+            self._ui("log", f"モード注入結果:\n{core.indent(resp.strip())}")
+            if f"saved: {mode}" not in resp:
+                raise RuntimeError("モード保存に失敗した可能性があります。"
+                                   "ZeroShift入りファームウェアか確認してください")
 
         self._ui("log", "再起動します...")
         before = set(core.list_serial_ports().keys())
@@ -741,6 +750,13 @@ class App:
         if not ok:
             raise RuntimeError("再起動後のアドレスが期待値と一致しません")
         self._ui("log", "OK: セットIDが適用されています")
+        if mode:
+            resp = core.shell_command(port, "zeroshift show")
+            self._ui("log", f"モード状態:\n{core.indent(resp.strip())}")
+            if f"active: {mode}" not in resp:
+                raise RuntimeError("再起動後にモードが有効になっていません。"
+                                   "モジュール接続とCSスイッチ位置を確認してください")
+            self._ui("log", f"OK: モード {mode} が有効です")
 
     def _record(self, set_id, expected, done):
         record = {

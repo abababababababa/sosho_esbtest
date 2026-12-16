@@ -47,12 +47,13 @@ python provision_set_id.py --firmware-dir <firmwareフォルダ>
 
 ロールごとに案内が出るので、対象デバイスをUSB接続し、UF2ブート
 ローダーモード（リセットボタン2回押し等）に入れる。書き込み後に
-CDCシェルへ自動接続して `esb set-id` を実行し、再起動後に
-`esb show` で指紋と適用アドレスが期待値と一致するか検証する。
+CDCシェルへ自動接続して `esb set-id` と `zeroshift set` を実行し、再起動後に
+`esb show` と `zeroshift show` で検証する。GUI版も同様に、左ボール/左パッド等の
+選択が統合UF2＋モード注入に対応する。
 
 オプション:
 
-- `--variant trackball` : L/R のトラックボール版を使う場合
+- `--mode ball|pad|off` : L/R のポインティングモード（既定 ball）。UF2は統合版 `sosho_L` / `sosho_R` を使う
 - `--set-id <32桁hex>` : 既存セットIDを再注入（片側だけ交換したとき等）
 - `--roles L` : 対象を絞る
 - `--skip-flash` : 書き込みを省略してID注入だけ
